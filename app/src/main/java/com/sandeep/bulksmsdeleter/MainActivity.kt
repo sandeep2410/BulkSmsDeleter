@@ -27,7 +27,8 @@ data class SmsItem(
     val id: String,
     val address: String,
     val body: String,
-    val dateMillis: Long
+    val dateMillis: Long,
+    val category: String
 )
 
 class MainActivity : AppCompatActivity() {
@@ -38,78 +39,113 @@ class MainActivity : AppCompatActivity() {
     private lateinit var listView: ListView
     private lateinit var selectedCountText: TextView
     private lateinit var btnDelete: Button
+    private lateinit var chipsContainer: LinearLayout
 
     private val allSms = mutableListOf<SmsItem>()
     private val displayedSms = mutableListOf<SmsItem>()
     private val selectedIds = mutableSetOf<String>()
-    private var activeFilter = "ALL"
+    private var activeCategory = "ALL"
 
-    private val dateFmt = SimpleDateFormat("dd MMM", Locale.getDefault())
+    private val dateFmt = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
     private val REQ_PERMISSIONS = 2001
     private val REQ_ROLE_SMS = 1001
+
+    private val categories = listOf("ALL", "OTP", "BANK", "PROMO", "PERSONAL")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F5F7FA"))
+        // Retro Sony Ericsson dark-slate backdrop
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#E2E8F0"))
         }
 
-        // 1. Header Bar
+        val mainCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        // 1. Classic Ericsson-Style Header Bar
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#1A73E8"))
-            setPadding(40, 48, 40, 32)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#0F172A"), Color.parseColor("#1E293B"))
+            )
+            setPadding(40, 44, 40, 28)
+            elevation = 8f
         }
-        val title = TextView(this).apply {
-            text = "Bulk SMS Deleter"
-            textSize = 22f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-        }
-        val sub = TextView(this).apply {
-            text = "Filter, select & clear clutter safely"
-            textSize = 13f
-            setTextColor(Color.parseColor("#D2E3FC"))
-        }
-        header.addView(title)
-        header.addView(sub)
-        root.addView(header)
-
-        // 2. Role Status Card
-        val statusCard = LinearLayout(this).apply {
+        val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(32, 24, 32, 24)
-            background = roundedBg(Color.WHITE, 24f)
-            layoutParams = marginParams(28, 20, 28, 12)
         }
-        statusLabel = TextView(this).apply {
-            text = "Checking permissions..."
-            textSize = 13f
-            setTextColor(Color.parseColor("#202124"))
+        val title = TextView(this).apply {
+            text = "SMS COMMANDER"
+            textSize = 20f
+            typeface = Typeface.MONOSPACE
+            setTypeface(typeface, Typeface.BOLD)
+            letterSpacing = 0.08f
+            setTextColor(Color.parseColor("#38BDF8"))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val badge = TextView(this).apply {
+            text = "RETRO UI"
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#0F172A"))
+            background = roundedBg(Color.parseColor("#38BDF8"), 12f)
+            setPadding(16, 6, 16, 6)
+        }
+        titleRow.addView(title)
+        titleRow.addView(badge)
+
+        statusLabel = TextView(this).apply {
+            text = "Checking permissions..."
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setPadding(0, 10, 0, 0)
+        }
+        header.addView(titleRow)
+        header.addView(statusLabel)
+        mainCol.addView(header)
+
+        // 2. Role / Permission Action Strip (shown only when needed)
+        val roleStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(32, 16, 32, 12)
+        }
         btnRole = Button(this).apply {
-            text = "Grant Access"
+            text = "GRANT SMS ACCESS"
             isAllCaps = false
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
             setTextColor(Color.WHITE)
-            background = roundedBg(Color.parseColor("#1A73E8"), 16f)
-            setPadding(28, 12, 28, 12)
+            background = roundedBg(Color.parseColor("#0284C7"), 20f)
+            setPadding(32, 14, 32, 14)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             setOnClickListener { ensurePermissionsAndRole() }
         }
-        statusCard.addView(statusLabel)
-        statusCard.addView(btnRole)
-        root.addView(statusCard)
+        roleStrip.addView(btnRole)
+        mainCol.addView(roleStrip)
 
-        // 3. Search Bar
+        // 3. Floating Search Bar
         searchBox = EditText(this).apply {
-            hint = "Search sender or keyword (e.g. OTP, HDFC)..."
-            textSize = 14f
-            setPadding(36, 24, 36, 24)
-            background = roundedBg(Color.WHITE, 24f)
-            layoutParams = marginParams(28, 8, 28, 12)
+            hint = "Filter sender or keyword (e.g. HDFC, OTP)..."
+            textSize = 13f
+            setTextColor(Color.parseColor("#0F172A"))
+            setHintTextColor(Color.parseColor("#64748B"))
+            setPadding(36, 22, 36, 22)
+            background = roundedStrokeBg(Color.WHITE, Color.parseColor("#CBD5E1"), 28f, 2)
+            elevation = 6f
+            layoutParams = marginParams(28, 4, 28, 14)
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -118,99 +154,98 @@ class MainActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: Editable?) {}
             })
         }
-        root.addView(searchBox)
+        mainCol.addView(searchBox)
 
-        // 4. Quick Filter Chips Row
-        val chipRow = HorizontalScrollView(this).apply {
+        // 4. Category Tabs (Horizontal Pills)
+        val chipScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            layoutParams = marginParams(28, 0, 28, 12)
+            layoutParams = marginParams(24, 0, 24, 10)
         }
-        val chipsInner = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val filters = listOf(
-            "ALL" to "All",
-            "OTP" to "OTPs",
-            "OLD" to "30+ Days",
-            "PROMO" to "Promos"
-        )
-        filters.forEach { (key, label) ->
-            val chip = Button(this).apply {
-                text = label
-                isAllCaps = false
-                textSize = 12f
-                setPadding(28, 10, 28, 10)
-                setTextColor(Color.parseColor("#1A73E8"))
-                background = roundedBg(Color.parseColor("#E8F0FE"), 40f)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 14, 0) }
-                setOnClickListener {
-                    activeFilter = key
-                    applyFilters()
-                }
-            }
-            chipsInner.addView(chip)
+        chipsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(4, 4, 4, 8)
         }
-        val btnSelectAll = Button(this).apply {
-            text = "Toggle All"
-            isAllCaps = false
-            textSize = 12f
-            setPadding(28, 10, 28, 10)
-            setTextColor(Color.WHITE)
-            background = roundedBg(Color.parseColor("#34A853"), 40f)
-            setOnClickListener { toggleSelectAll() }
-        }
-        chipsInner.addView(btnSelectAll)
-        chipRow.addView(chipsInner)
-        root.addView(chipRow)
+        chipScroll.addView(chipsContainer)
+        mainCol.addView(chipScroll)
+        renderCategoryChips()
 
-        // 5. Message List
+        // 5. Floating SMS Cards List
         listView = ListView(this).apply {
-            dividerHeight = 1
+            divider = null
+            dividerHeight = 0
+            clipToPadding = false
+            setPadding(24, 8, 24, 220) // bottom space for floating dock
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-            ).apply { setMargins(20, 0, 20, 0) }
+            )
         }
-        root.addView(listView)
+        mainCol.addView(listView)
+        root.addView(mainCol)
 
-        // 6. Sticky Bottom Bar
-        val bottomBar = LinearLayout(this).apply {
+        // 6. Floating Bottom Action Dock (Ericsson-style pill)
+        val floatingDock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.WHITE)
-            setPadding(36, 20, 36, 24)
-            elevation = 12f
+            setPadding(28, 20, 28, 20)
+            background = roundedStrokeBg(Color.parseColor("#0F172A"), Color.parseColor("#334155"), 48f, 2)
+            elevation = 18f
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            ).apply { setMargins(28, 0, 28, 36) }
         }
+
         selectedCountText = TextView(this).apply {
-            text = "0 selected"
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#202124"))
+            text = "0 SEL"
+            textSize = 13f
+            typeface = Typeface.MONOSPACE
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#38BDF8"))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val btnReload = Button(this).apply {
-            text = "Load"
-            isAllCaps = false
-            setTextColor(Color.parseColor("#1A73E8"))
-            background = roundedBg(Color.parseColor("#E8F0FE"), 18f)
+
+        val btnAll = Button(this).apply {
+            text = "ALL"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.WHITE)
+            background = roundedBg(Color.parseColor("#334155"), 28f)
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 16, 0) }
+                ViewGroup.LayoutParams.WRAP_CONTENT, 96
+            ).apply { setMargins(0, 0, 12, 0) }
+            setOnClickListener { toggleSelectAll() }
+        }
+
+        val btnLoad = Button(this).apply {
+            text = "SYNC"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#0F172A"))
+            background = roundedBg(Color.parseColor("#38BDF8"), 28f)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, 96
+            ).apply { setMargins(0, 0, 12, 0) }
             setOnClickListener { loadSmsMessages() }
         }
+
         btnDelete = Button(this).apply {
-            text = "Delete"
-            isAllCaps = false
+            text = "DEL"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
             setTextColor(Color.WHITE)
-            background = roundedBg(Color.parseColor("#D93025"), 18f)
-            setPadding(36, 14, 36, 14)
+            background = roundedBg(Color.parseColor("#EF4444"), 28f)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, 96
+            )
             setOnClickListener { confirmDelete() }
         }
-        bottomBar.addView(selectedCountText)
-        bottomBar.addView(btnReload)
-        bottomBar.addView(btnDelete)
-        root.addView(bottomBar)
+
+        floatingDock.addView(selectedCountText)
+        floatingDock.addView(btnAll)
+        floatingDock.addView(btnLoad)
+        floatingDock.addView(btnDelete)
+        root.addView(floatingDock)
 
         setContentView(root)
         ensurePermissionsAndRole()
@@ -219,6 +254,63 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateRoleStatus()
+    }
+
+    private fun renderCategoryChips() {
+        chipsContainer.removeAllViews()
+        categories.forEach { cat ->
+            val isActive = cat == activeCategory
+            val count = if (cat == "ALL") allSms.size else allSms.count { it.category == cat }
+            val chip = Button(this).apply {
+                text = if (allSms.isEmpty()) cat else "$cat ($count)"
+                isAllCaps = false
+                textSize = 11f
+                typeface = Typeface.MONOSPACE
+                setPadding(28, 12, 28, 12)
+                setTextColor(if (isActive) Color.WHITE else Color.parseColor("#0F172A"))
+                background = if (isActive) {
+                    roundedBg(Color.parseColor("#0F172A"), 36f)
+                } else {
+                    roundedStrokeBg(Color.WHITE, Color.parseColor("#CBD5E1"), 36f, 2)
+                }
+                elevation = if (isActive) 8f else 2f
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 14, 0) }
+                setOnClickListener {
+                    activeCategory = cat
+                    renderCategoryChips()
+                    applyFilters()
+                }
+            }
+            chipsContainer.addView(chip)
+        }
+    }
+
+    private fun categorizeSms(address: String, body: String): String {
+        val text = body.lowercase(Locale.getDefault())
+        val addr = address.lowercase(Locale.getDefault())
+        return when {
+            text.contains("otp") || text.contains("verification code") ||
+                text.contains("one time password") || text.contains("login code") -> "OTP"
+            text.contains("debited") || text.contains("credited") || text.contains("upi") ||
+                text.contains("a/c") || text.contains("avl bal") || text.contains("bank") ||
+                text.contains("transaction") -> "BANK"
+            text.contains("offer") || text.contains("sale") || text.contains("discount") ||
+                text.contains("coupon") || text.contains("cashback") || text.contains("% off") ||
+                text.contains("limited time") -> "PROMO"
+            addr.matches(Regex("^\\+?\\d{10,13}$")) -> "PERSONAL"
+            else -> "PROMO"
+        }
+    }
+
+    private fun categoryColor(cat: String): Int = when (cat) {
+        "OTP" -> Color.parseColor("#F59E0B")
+        "BANK" -> Color.parseColor("#10B981")
+        "PROMO" -> Color.parseColor("#8B5CF6")
+        "PERSONAL" -> Color.parseColor("#0EA5E9")
+        else -> Color.parseColor("#64748B")
     }
 
     private fun hasSmsPermissions(): Boolean {
@@ -263,7 +355,7 @@ class MainActivity : AppCompatActivity() {
             if (hasSmsPermissions()) {
                 if (!isDefaultSmsApp()) requestDefaultSmsRole() else loadSmsMessages()
             } else {
-                Toast.makeText(this, "SMS permission is needed to read messages", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "SMS permission required to load messages", Toast.LENGTH_LONG).show()
             }
             updateRoleStatus()
         }
@@ -283,20 +375,20 @@ class MainActivity : AppCompatActivity() {
         val roleOk = isDefaultSmsApp()
         when {
             permsOk && roleOk -> {
-                statusLabel.text = "Ready: Permissions & Default SMS active"
-                statusLabel.setTextColor(Color.parseColor("#137333"))
+                statusLabel.text = "STATUS: READY [DEFAULT SMS ACTIVE]"
+                statusLabel.setTextColor(Color.parseColor("#4ADE80"))
                 btnRole.visibility = View.GONE
             }
             !permsOk -> {
-                statusLabel.text = "Tap Grant Access to allow SMS permission"
-                statusLabel.setTextColor(Color.parseColor("#C5221F"))
-                btnRole.text = "Allow SMS"
+                statusLabel.text = "STATUS: NEED SMS PERMISSION"
+                statusLabel.setTextColor(Color.parseColor("#FBBF24"))
+                btnRole.text = "ALLOW SMS PERMISSION"
                 btnRole.visibility = View.VISIBLE
             }
             else -> {
-                statusLabel.text = "Set as Default SMS app to delete"
-                statusLabel.setTextColor(Color.parseColor("#C5221F"))
-                btnRole.text = "Set Default"
+                statusLabel.text = "STATUS: SET DEFAULT TO DELETE"
+                statusLabel.setTextColor(Color.parseColor("#F87171"))
+                btnRole.text = "SET AS DEFAULT SMS APP"
                 btnRole.visibility = View.VISIBLE
             }
         }
@@ -307,8 +399,6 @@ class MainActivity : AppCompatActivity() {
             val rm = getSystemService(RoleManager::class.java)
             if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_SMS) && !rm.isRoleHeld(RoleManager.ROLE_SMS)) {
                 startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_SMS), REQ_ROLE_SMS)
-            } else {
-                Toast.makeText(this, "Open Settings -> Apps -> Default apps -> SMS app", Toast.LENGTH_LONG).show()
             }
         } else {
             val intent = Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT)
@@ -336,40 +426,35 @@ class MainActivity : AppCompatActivity() {
                 val bodyIdx = it.getColumnIndexOrThrow(Telephony.Sms.BODY)
                 val dateIdx = it.getColumnIndexOrThrow(Telephony.Sms.DATE)
                 while (it.moveToNext()) {
+                    val addr = it.getString(addrIdx) ?: "Unknown"
+                    val body = it.getString(bodyIdx) ?: ""
                     allSms.add(
                         SmsItem(
                             id = it.getString(idIdx),
-                            address = it.getString(addrIdx) ?: "Unknown",
-                            body = it.getString(bodyIdx) ?: "",
-                            dateMillis = it.getLong(dateIdx)
+                            address = addr,
+                            body = body,
+                            dateMillis = it.getLong(dateIdx),
+                            category = categorizeSms(addr, body)
                         )
                     )
                 }
             }
         } catch (e: SecurityException) {
-            Toast.makeText(this, "Allow SMS permission and set as Default SMS app", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Allow SMS permission first", Toast.LENGTH_SHORT).show()
         }
+        renderCategoryChips()
         applyFilters()
     }
 
     private fun applyFilters() {
         val query = searchBox.text.toString().trim().lowercase(Locale.getDefault())
-        val thirtyDaysAgo = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000)
-
         displayedSms.clear()
         for (item in allSms) {
+            val matchesCat = activeCategory == "ALL" || item.category == activeCategory
             val matchesQuery = query.isEmpty() ||
                 item.address.lowercase(Locale.getDefault()).contains(query) ||
                 item.body.lowercase(Locale.getDefault()).contains(query)
-
-            val lowerBody = item.body.lowercase(Locale.getDefault())
-            val matchesChip = when (activeFilter) {
-                "OTP" -> lowerBody.contains("otp") || lowerBody.contains("verification code") || lowerBody.contains("one time password")
-                "OLD" -> item.dateMillis < thirtyDaysAgo
-                "PROMO" -> lowerBody.contains("offer") || lowerBody.contains("sale") || lowerBody.contains("discount") || lowerBody.contains("off") || lowerBody.contains("coupon")
-                else -> true
-            }
-            if (matchesQuery && matchesChip) displayedSms.add(item)
+            if (matchesCat && matchesQuery) displayedSms.add(item)
         }
         listView.adapter = SmsAdapter()
         updateSelectedCount()
@@ -388,23 +473,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSelectedCount() {
         val count = selectedIds.size
-        selectedCountText.text = "$count selected (${displayedSms.size} shown)"
-        btnDelete.alpha = if (count > 0) 1f else 0.5f
+        selectedCountText.text = "$count/${displayedSms.size} SEL"
+        btnDelete.alpha = if (count > 0) 1f else 0.45f
     }
 
     private fun confirmDelete() {
         if (!isDefaultSmsApp()) {
             requestDefaultSmsRole()
-            Toast.makeText(this, "Set as Default SMS app first to delete", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Set as Default SMS app first", Toast.LENGTH_LONG).show()
             return
         }
         if (selectedIds.isEmpty()) {
-            Toast.makeText(this, "No messages selected", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Select at least 1 message", Toast.LENGTH_SHORT).show()
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("Delete ${selectedIds.size} SMS messages?")
-            .setMessage("This permanently removes the selected messages from your phone.")
+            .setTitle("Delete ${selectedIds.size} SMS?")
+            .setMessage("This permanently removes the selected messages.")
             .setPositiveButton("Delete") { _, _ -> deleteSelectedSms() }
             .setNegativeButton("Cancel", null)
             .show()
@@ -421,7 +506,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Deleted $deleted messages", Toast.LENGTH_LONG).show()
             loadSmsMessages()
         } catch (e: Exception) {
-            Toast.makeText(this, "Failed: Make sure this is the Default SMS app", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Error deleting messages", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -429,6 +514,13 @@ class MainActivity : AppCompatActivity() {
         setColor(color)
         cornerRadius = radius
     }
+
+    private fun roundedStrokeBg(color: Int, strokeColor: Int, radius: Float, strokeWidth: Int) =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius
+            setStroke(strokeWidth, strokeColor)
+        }
 
     private fun marginParams(l: Int, t: Int, r: Int, b: Int) =
         LinearLayout.LayoutParams(
@@ -443,53 +535,94 @@ class MainActivity : AppCompatActivity() {
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val item = displayedSms[position]
-            val row = LinearLayout(this@MainActivity).apply {
+            val isSelected = selectedIds.contains(item.id)
+
+            // Outer wrapper for floating card margin
+            val wrapper = FrameLayout(this@MainActivity).apply {
+                setPadding(6, 10, 6, 10)
+            }
+
+            val card = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.WHITE)
                 setPadding(24, 22, 24, 22)
+                elevation = if (isSelected) 12f else 5f
+                background = if (isSelected) {
+                    roundedStrokeBg(Color.parseColor("#E0F2FE"), Color.parseColor("#0284C7"), 28f, 3)
+                } else {
+                    roundedStrokeBg(Color.WHITE, Color.parseColor("#CBD5E1"), 28f, 1)
+                }
             }
+
             val cb = CheckBox(this@MainActivity).apply {
-                isChecked = selectedIds.contains(item.id)
+                isChecked = isSelected
                 setOnCheckedChangeListener { _, checked ->
                     if (checked) selectedIds.add(item.id) else selectedIds.remove(item.id)
+                    card.background = if (checked) {
+                        roundedStrokeBg(Color.parseColor("#E0F2FE"), Color.parseColor("#0284C7"), 28f, 3)
+                    } else {
+                        roundedStrokeBg(Color.WHITE, Color.parseColor("#CBD5E1"), 28f, 1)
+                    }
+                    card.elevation = if (checked) 12f else 5f
                     updateSelectedCount()
                 }
             }
+
             val textCol = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    .apply { setMargins(16, 0, 12, 0) }
+                    .apply { setMargins(16, 0, 8, 0) }
             }
-            val topLine = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+
+            val topLine = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
             val sender = TextView(this@MainActivity).apply {
                 text = item.address
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#202124"))
+                setTextColor(Color.parseColor("#0F172A"))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
-            val date = TextView(this@MainActivity).apply {
-                text = dateFmt.format(Date(item.dateMillis))
-                textSize = 11f
-                setTextColor(Color.parseColor("#5F6368"))
+
+            val catBadge = TextView(this@MainActivity).apply {
+                text = item.category
+                textSize = 9f
+                typeface = Typeface.MONOSPACE
+                setTextColor(Color.WHITE)
+                background = roundedBg(categoryColor(item.category), 12f)
+                setPadding(12, 4, 12, 4)
             }
+
             topLine.addView(sender)
-            topLine.addView(date)
+            topLine.addView(catBadge)
 
             val snippet = TextView(this@MainActivity).apply {
-                text = item.body.replace("\n", " ").take(90)
+                text = item.body.replace("\n", " ").take(95)
                 textSize = 12f
-                setTextColor(Color.parseColor("#5F6368"))
+                setTextColor(Color.parseColor("#475569"))
+                setPadding(0, 6, 0, 4)
                 maxLines = 2
             }
+
+            val date = TextView(this@MainActivity).apply {
+                text = dateFmt.format(Date(item.dateMillis))
+                textSize = 10f
+                typeface = Typeface.MONOSPACE
+                setTextColor(Color.parseColor("#94A3B8"))
+            }
+
             textCol.addView(topLine)
             textCol.addView(snippet)
+            textCol.addView(date)
 
-            row.addView(cb)
-            row.addView(textCol)
-            row.setOnClickListener { cb.isChecked = !cb.isChecked }
-            return row
+            card.addView(cb)
+            card.addView(textCol)
+            card.setOnClickListener { cb.isChecked = !cb.isChecked }
+            wrapper.addView(card)
+            return wrapper
         }
     }
 }
