@@ -1,8 +1,10 @@
 ﻿package com.sandeep.bulksmsdeleter
 
+import android.Manifest
 import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -16,6 +18,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -41,6 +45,8 @@ class MainActivity : AppCompatActivity() {
     private var activeFilter = "ALL"
 
     private val dateFmt = SimpleDateFormat("dd MMM", Locale.getDefault())
+    private val REQ_PERMISSIONS = 2001
+    private val REQ_ROLE_SMS = 1001
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,18 +86,18 @@ class MainActivity : AppCompatActivity() {
             layoutParams = marginParams(28, 20, 28, 12)
         }
         statusLabel = TextView(this).apply {
-            text = "Default SMS status: Checking..."
+            text = "Checking permissions..."
             textSize = 13f
             setTextColor(Color.parseColor("#202124"))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         btnRole = Button(this).apply {
-            text = "Set Default"
+            text = "Grant Access"
             isAllCaps = false
             setTextColor(Color.WHITE)
             background = roundedBg(Color.parseColor("#1A73E8"), 16f)
             setPadding(28, 12, 28, 12)
-            setOnClickListener { requestDefaultSmsRole() }
+            setOnClickListener { ensurePermissionsAndRole() }
         }
         statusCard.addView(statusLabel)
         statusCard.addView(btnRole)
@@ -207,8 +213,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(bottomBar)
 
         setContentView(root)
-        updateRoleStatus()
-        loadSmsMessages()
+        ensurePermissionsAndRole()
     }
 
     override fun onResume() {
@@ -216,20 +221,84 @@ class MainActivity : AppCompatActivity() {
         updateRoleStatus()
     }
 
-    private fun updateRoleStatus() {
-        val isDefault = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+    private fun hasSmsPermissions(): Boolean {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun isDefaultSmsApp(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_SMS) == true
         } else {
             Telephony.Sms.getDefaultSmsPackage(this) == packageName
         }
-        if (isDefault) {
-            statusLabel.text = "Ready: Set as Default SMS app"
-            statusLabel.setTextColor(Color.parseColor("#137333"))
-            btnRole.visibility = View.GONE
+    }
+
+    private fun ensurePermissionsAndRole() {
+        if (!hasSmsPermissions()) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(
+                    Manifest.permission.READ_SMS,
+                    Manifest.permission.SEND_SMS,
+                    Manifest.permission.RECEIVE_SMS
+                ),
+                REQ_PERMISSIONS
+            )
+            return
+        }
+        if (!isDefaultSmsApp()) {
+            requestDefaultSmsRole()
         } else {
-            statusLabel.text = "Set as Default SMS app to delete"
-            statusLabel.setTextColor(Color.parseColor("#C5221F"))
-            btnRole.visibility = View.VISIBLE
+            loadSmsMessages()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_PERMISSIONS) {
+            if (hasSmsPermissions()) {
+                if (!isDefaultSmsApp()) requestDefaultSmsRole() else loadSmsMessages()
+            } else {
+                Toast.makeText(this, "SMS permission is needed to read messages", Toast.LENGTH_LONG).show()
+            }
+            updateRoleStatus()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_ROLE_SMS) {
+            updateRoleStatus()
+            if (isDefaultSmsApp()) loadSmsMessages()
+        }
+    }
+
+    private fun updateRoleStatus() {
+        val permsOk = hasSmsPermissions()
+        val roleOk = isDefaultSmsApp()
+        when {
+            permsOk && roleOk -> {
+                statusLabel.text = "Ready: Permissions & Default SMS active"
+                statusLabel.setTextColor(Color.parseColor("#137333"))
+                btnRole.visibility = View.GONE
+            }
+            !permsOk -> {
+                statusLabel.text = "Tap Grant Access to allow SMS permission"
+                statusLabel.setTextColor(Color.parseColor("#C5221F"))
+                btnRole.text = "Allow SMS"
+                btnRole.visibility = View.VISIBLE
+            }
+            else -> {
+                statusLabel.text = "Set as Default SMS app to delete"
+                statusLabel.setTextColor(Color.parseColor("#C5221F"))
+                btnRole.text = "Set Default"
+                btnRole.visibility = View.VISIBLE
+            }
         }
     }
 
@@ -237,7 +306,9 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val rm = getSystemService(RoleManager::class.java)
             if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_SMS) && !rm.isRoleHeld(RoleManager.ROLE_SMS)) {
-                startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_SMS), 1001)
+                startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_SMS), REQ_ROLE_SMS)
+            } else {
+                Toast.makeText(this, "Open Settings -> Apps -> Default apps -> SMS app", Toast.LENGTH_LONG).show()
             }
         } else {
             val intent = Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT)
@@ -247,6 +318,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadSmsMessages() {
+        if (!hasSmsPermissions()) {
+            ensurePermissionsAndRole()
+            return
+        }
         allSms.clear()
         selectedIds.clear()
         try {
@@ -272,7 +347,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } catch (e: SecurityException) {
-            Toast.makeText(this, "Set as Default SMS app first, then tap Load", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Allow SMS permission and set as Default SMS app", Toast.LENGTH_SHORT).show()
         }
         applyFilters()
     }
@@ -318,6 +393,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmDelete() {
+        if (!isDefaultSmsApp()) {
+            requestDefaultSmsRole()
+            Toast.makeText(this, "Set as Default SMS app first to delete", Toast.LENGTH_LONG).show()
+            return
+        }
         if (selectedIds.isEmpty()) {
             Toast.makeText(this, "No messages selected", Toast.LENGTH_SHORT).show()
             return
