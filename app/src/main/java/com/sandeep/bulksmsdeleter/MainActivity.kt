@@ -83,7 +83,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val title = TextView(this).apply {
-            text = "SMS COMMANDER"
+            text = "SMS"
             textSize = 20f
             typeface = Typeface.MONOSPACE
             setTypeface(typeface, Typeface.BOLD)
