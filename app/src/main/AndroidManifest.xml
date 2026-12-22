@@ -10,8 +10,8 @@
     <application
         android:allowBackup="true"
         android:label="SMS"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="@drawable/ic_launcher"
+        android:roundIcon="@drawable/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.Material3.DayNight">
 
@@ -68,4 +68,5 @@
         </service>
     </application>
 </manifest>
+
 
